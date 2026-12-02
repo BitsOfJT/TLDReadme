@@ -1,4 +1,5 @@
-import { readFile, writeFile, mkdir, chmod } from 'fs/promises';
+import { readFile, writeFile, mkdir, chmod, rename, unlink } from 'fs/promises';
+import { randomBytes } from 'crypto';
 import { join } from 'path';
 import { homedir } from 'os';
 
@@ -25,9 +26,25 @@ export async function loadConfig(): Promise<TldreadmeConfig> {
 
 export async function saveConfig(config: TldreadmeConfig): Promise<void> {
   const configDir = join(homedir(), '.config', 'tldreadme');
-  await mkdir(configDir, { recursive: true });
-  await writeFile(CONFIG_PATH, JSON.stringify(config, null, 2), 'utf-8');
-  await chmod(CONFIG_PATH, 0o600);
+  await mkdir(configDir, { recursive: true, mode: 0o700 });
+  await chmod(configDir, 0o700);
+
+  const tmpPath = join(
+    configDir,
+    `.config.json.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+  );
+  try {
+    await writeFile(tmpPath, JSON.stringify(config, null, 2), {
+      encoding: 'utf-8',
+      mode: 0o600,
+      flag: 'wx',
+    });
+    await chmod(tmpPath, 0o600);
+    await rename(tmpPath, CONFIG_PATH);
+  } catch (err) {
+    await unlink(tmpPath).catch(() => {});
+    throw err;
+  }
 }
 
 export async function resolveProvider(
